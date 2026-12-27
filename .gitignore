@@ -1,0 +1,39 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+dist-ssr/
+*.local
+src-tauri/target/
+src-tauri/gen/
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Testing & coverage
+coverage/
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Editor & OS files
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+
+# Code signing certificates & sensitive metadata (never commit)
+*.pfx
+*.p12
+*.cer
+*.key
+*.snk
+artifact-signing-metadata.json
