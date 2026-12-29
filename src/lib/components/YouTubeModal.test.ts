@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import YouTubeModal from './YouTubeModal.svelte';
-import { clearSavedYouTubeApiKey, getSavedYouTubeApiKey } from '../utils/youtube';
+import {
+  clearSavedYouTubeApiKey,
+  getSavedYouTubeApiKey,
+  saveYouTubeApiKey
+} from '../utils/youtube';
 
 describe('YouTubeModal', () => {
   beforeEach(() => {
@@ -11,22 +15,26 @@ describe('YouTubeModal', () => {
   });
 
   afterEach(() => {
+    clearSavedYouTubeApiKey();
     vi.unstubAllEnvs();
   });
 
-  it('defaults to Paste Link tab and detects video URLs', async () => {
-    const onAddVideo = vi.fn();
-    const onImportPlaylist = vi.fn();
-    const onClose = vi.fn();
-
+  it('renders a unified input with no tabs and no supported links card', async () => {
     render(YouTubeModal, {
-      props: { open: true, onAddVideo, onImportPlaylist, onClose }
+      props: {
+        open: true,
+        onAddVideo: vi.fn(),
+        onImportPlaylist: vi.fn(),
+        onClose: vi.fn()
+      }
     });
 
-    const linkTab = screen.getByRole('tab', { name: /paste link/i });
-    expect(linkTab).toHaveAttribute('aria-selected', 'true');
+    expect(screen.queryByRole('tab', { name: /paste link/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /search youtube/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/supported links/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /enable youtube search/i })).toBeInTheDocument();
 
-    const input = screen.getByLabelText(/youtube video or playlist url/i);
+    const input = screen.getByLabelText(/youtube url or search query/i);
     await fireEvent.input(input, {
       target: { value: 'https://www.youtube.com/watch?v=aqz-KE-bpKQ' }
     });
@@ -37,15 +45,18 @@ describe('YouTubeModal', () => {
   });
 
   it('detects playlist URLs and triggers import', async () => {
-    const onAddVideo = vi.fn();
     const onImportPlaylist = vi.fn();
-    const onClose = vi.fn();
 
     render(YouTubeModal, {
-      props: { open: true, onAddVideo, onImportPlaylist, onClose }
+      props: {
+        open: true,
+        onAddVideo: vi.fn(),
+        onImportPlaylist,
+        onClose: vi.fn()
+      }
     });
 
-    const input = screen.getByLabelText(/youtube video or playlist url/i);
+    const input = screen.getByLabelText(/youtube url or search query/i);
     await fireEvent.input(input, {
       target: { value: 'https://www.youtube.com/playlist?list=PL6B3937A5D230E335' }
     });
@@ -55,7 +66,7 @@ describe('YouTubeModal', () => {
     expect(onImportPlaylist).toHaveBeenCalledWith('PL6B3937A5D230E335', true);
   });
 
-  it('shows validation error for unrecognized input in Paste Link mode', async () => {
+  it('opens API Key modal from bottom button, validates, saves to cookie, and enables search', async () => {
     render(YouTubeModal, {
       props: {
         open: true,
@@ -65,26 +76,9 @@ describe('YouTubeModal', () => {
       }
     });
 
-    const input = screen.getByLabelText(/youtube video or playlist url/i);
-    await fireEvent.input(input, { target: { value: 'not a youtube link' } });
-    await fireEvent.click(screen.getByRole('button', { name: /^import$/i }));
+    await fireEvent.click(screen.getByRole('button', { name: /enable youtube search/i }));
 
-    expect(screen.getByRole('alert')).toHaveTextContent(/not a recognized youtube link/i);
-  });
-
-  it('shows API key setup and step-by-step guide in Search tab when unconfigured', async () => {
-    render(YouTubeModal, {
-      props: {
-        open: true,
-        onAddVideo: vi.fn(),
-        onImportPlaylist: vi.fn(),
-        onClose: vi.fn()
-      }
-    });
-
-    await fireEvent.click(screen.getByRole('tab', { name: /search youtube/i }));
-
-    expect(screen.getByText(/enable youtube search/i)).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: /youtube api key/i })).toBeInTheDocument();
     expect(screen.getByText(/how to create a free api key/i)).toBeInTheDocument();
     expect(screen.getAllByText(/youtube data api v3/i).length).toBeGreaterThan(0);
 
@@ -99,7 +93,58 @@ describe('YouTubeModal', () => {
     await waitFor(() => {
       expect(getSavedYouTubeApiKey()).toBe('AIzaSyValidExampleKey123456');
     });
-    expect(screen.getByLabelText(/^search youtube$/i)).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: /youtube api key/i })).not.toBeInTheDocument();
+    expect(screen.getByText(/search ready/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^api key$/i })).toBeInTheDocument();
+  });
+
+  it('retrieves API key from cookie when search is triggered and can remove it', async () => {
+    saveYouTubeApiKey('AIzaSyCookieSearchKey12345');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        items: [
+          {
+            id: { videoId: 'aqz-KE-bpKQ' },
+            snippet: {
+              title: 'Big Buck Bunny',
+              channelTitle: 'Blender',
+              thumbnails: {
+                medium: { url: 'https://i.ytimg.com/vi/aqz-KE-bpKQ/mqdefault.jpg' }
+              }
+            }
+          }
+        ]
+      })
+    } as Response);
+
+    render(YouTubeModal, {
+      props: {
+        open: true,
+        onAddVideo: vi.fn(),
+        onImportPlaylist: vi.fn(),
+        onClose: vi.fn()
+      }
+    });
+
+    const input = screen.getByLabelText(/youtube url or search query/i);
+    await fireEvent.input(input, { target: { value: 'bunny' } });
+    await fireEvent.click(screen.getByRole('button', { name: /^search$/i }));
+
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        expect.stringContaining('key=AIzaSyCookieSearchKey12345')
+      );
+      expect(screen.getByText('Big Buck Bunny')).toBeInTheDocument();
+    });
+
+    await fireEvent.click(screen.getByRole('button', { name: /^api key$/i }));
+    await fireEvent.click(screen.getByRole('button', { name: /remove key/i }));
+
+    expect(getSavedYouTubeApiKey()).toBe('');
+    expect(screen.getByRole('button', { name: /enable youtube search/i })).toBeInTheDocument();
+
+    fetchSpy.mockRestore();
   });
 
   it('allows searching when a configured searchProvider is passed', async () => {
@@ -127,8 +172,7 @@ describe('YouTubeModal', () => {
       }
     });
 
-    await fireEvent.click(screen.getByRole('tab', { name: /search youtube/i }));
-    const queryInput = screen.getByLabelText(/^search youtube$/i);
+    const queryInput = screen.getByLabelText(/youtube url or search query/i);
     await fireEvent.input(queryInput, { target: { value: 'bunny' } });
     await fireEvent.click(screen.getByRole('button', { name: /^search$/i }));
 
