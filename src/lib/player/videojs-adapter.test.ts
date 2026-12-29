@@ -140,6 +140,15 @@ describe('VideoJsAdapter', () => {
 
       expect(mock.mocks.src).toHaveBeenCalledWith({ src: 'blob:mkv-1' });
 
+      mock.mocks.src.mockClear();
+      await adapter.load({
+        src: 'blob:mkv-2',
+        fileName: 'movie.mkv',
+        mimeType: 'video/webm',
+        autoplay: false
+      });
+      expect(mock.mocks.src).toHaveBeenCalledWith({ src: 'blob:mkv-2' });
+
       mock.emit('loadeddata');
       vi.advanceTimersByTime(700);
       expect(callbacks.onError).toHaveBeenCalledWith(expect.stringContaining('without video frames'));

@@ -47,6 +47,7 @@
   let activeLocalBackend = $state<'videojs' | 'webcodecs' | 'mpv'>('videojs');
   let webcodecsFallbackAttempted = false;
   let videojsFallbackAttempted = false;
+  let lastWebCodecsError: string | null = null;
   let hideTimer: ReturnType<typeof setTimeout> | null = null;
   let lastLoadedKey = '';
 
@@ -80,7 +81,7 @@
         });
         return;
       }
-      store.playbackError = msg;
+      store.playbackError = lastWebCodecsError ?? msg;
     }
   });
 
@@ -93,6 +94,7 @@
       if (store.activeEngine !== 'local' || activeLocalBackend !== 'webcodecs' || !store.currentObjectUrl) {
         return;
       }
+      lastWebCodecsError = msg;
       // Bidirectional fallback: if WebCodecs/mediabunny cannot parse or decode this container,
       // give the browser's native HTML5 <video> / Video.js engine a chance once.
       if (!videojsFallbackAttempted) {
@@ -199,6 +201,7 @@
         lastLoadedKey = '';
         webcodecsFallbackAttempted = false;
         videojsFallbackAttempted = false;
+        lastWebCodecsError = null;
         localAdapter.stop();
         webcodecsAdapter.stop();
         mpvAdapter.stop();
@@ -211,6 +214,7 @@
     lastLoadedKey = key;
     webcodecsFallbackAttempted = false;
     videojsFallbackAttempted = false;
+    lastWebCodecsError = null;
 
     if (engine === 'local' && store.currentObjectUrl) {
       ytAdapter.stop();
@@ -447,13 +451,13 @@
         (!store.rightSidebarOpen || store.theaterMode) && 'offset-right'
       ]}
       data-testid="yt-exit-native-controls"
-      title="Return to Aether Glass HUD"
+      title="Return to Avid HUD"
       onclick={handleToggleYtNativeControls}
     >
       {#if store.playbackQuality}
         <span class="yt-quality-pill">{store.playbackQuality}</span>
       {/if}
-      <span>Aether Controls</span>
+      <span>Avid Controls</span>
     </button>
   {:else if store.hasActiveMedia && !showOverlay}
     <PlayerHud
