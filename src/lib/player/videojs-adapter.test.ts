@@ -140,6 +140,15 @@ describe('VideoJsAdapter', () => {
 
       expect(mock.mocks.src).toHaveBeenCalledWith({ src: 'blob:mkv-1' });
 
+      mock.mocks.src.mockClear();
+      await adapter.load({
+        src: 'blob:mkv-2',
+        fileName: 'movie.mkv',
+        mimeType: 'video/webm',
+        autoplay: false
+      });
+      expect(mock.mocks.src).toHaveBeenCalledWith({ src: 'blob:mkv-2' });
+
       mock.emit('loadeddata');
       vi.advanceTimersByTime(700);
       expect(callbacks.onError).toHaveBeenCalledWith(expect.stringContaining('without video frames'));
@@ -155,5 +164,50 @@ describe('VideoJsAdapter', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('preserves global volume and mute across load, stop, and metadata events without echoing resets', async () => {
+    const callbacks = {
+      onSnapshot: vi.fn(),
+      onEnded: vi.fn(),
+      onError: vi.fn()
+    };
+    const mock = createMockVideoJsPlayer();
+    const adapter = new VideoJsAdapter(callbacks, () => mock.player);
+    const host = document.createElement('div');
+    adapter.mount(host);
+
+    adapter.setVolume(0.3);
+    adapter.setMuted(true);
+    mock.mocks.volume.mockClear();
+    mock.mocks.muted.mockClear();
+    callbacks.onSnapshot.mockClear();
+
+    await adapter.load({
+      src: 'blob:video-2',
+      mimeType: 'video/mp4',
+      autoplay: false
+    });
+    expect(mock.mocks.volume).toHaveBeenCalledWith(0.3);
+    expect(mock.mocks.muted).toHaveBeenCalledWith(true);
+
+    mock.mocks.volume.mockClear();
+    mock.mocks.muted.mockClear();
+    mock.emit('loadedmetadata');
+    expect(mock.mocks.volume).toHaveBeenCalledWith(0.3);
+    expect(mock.mocks.muted).toHaveBeenCalledWith(true);
+
+    // Emitting volumechange (e.g. from player.reset() during stop) must not echo volume back
+    callbacks.onSnapshot.mockClear();
+    adapter.stop();
+    mock.emit('volumechange');
+    expect(callbacks.onSnapshot).not.toHaveBeenCalledWith(
+      expect.objectContaining({ volume: expect.anything() })
+    );
+    expect(callbacks.onSnapshot).not.toHaveBeenCalledWith(
+      expect.objectContaining({ muted: expect.anything() })
+    );
+
+    adapter.destroy();
   });
 });

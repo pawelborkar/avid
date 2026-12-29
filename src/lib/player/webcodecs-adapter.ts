@@ -69,6 +69,7 @@ interface MediabunnyModule {
   Input: new (opts: { formats: unknown[]; source: unknown }) => MediabunnyInputLike;
   ALL_FORMATS: unknown[];
   BlobSource: new (blob: Blob) => unknown;
+  UrlSource?: new (url: string) => unknown;
   VideoSampleSink: new (
     track: MediabunnyVideoTrackLike,
     options?: MediabunnyVideoSinkOptions
@@ -92,6 +93,14 @@ function isHevcCodecString(codec: string | null | undefined): boolean {
   const lower = codec.toLowerCase();
   return lower === 'hevc' || lower.startsWith('hev1') || lower.startsWith('hvc1');
 }
+
+const AUDIO_START_LEAD_SEC = 0.05;
+const AUDIO_READY_TIMEOUT_MS = 300;
+const MIN_DROP_THRESHOLD_MS = 45;
+const MAX_FRAME_SKIP_WALL_MS = 500;
+const MAX_VIDEO_LEAD_GAP_SEC = 1.5;
+const MAX_VIDEO_ONLY_LAG_MS = 2000;
+const SNAPSHOT_THROTTLE_MS = 50;
 
 function sleepAbortable(ms: number, signal: AbortSignal): Promise<void> {
   if (signal.aborted || ms <= 0) return Promise.resolve();
@@ -190,6 +199,13 @@ export class WebCodecsAdapter implements PlaybackAdapter {
   private videoFit: VideoFit = 'contain';
   private clockAnchorWallMs = 0;
   private clockAnchorMediaSec = 0;
+  private audioAnchorCtxTime = 0;
+  private audioAnchorMediaSec = 0;
+  private audioClockActive = false;
+  private awaitingAudioStart = false;
+  private lastSnapshotWallMs = 0;
+  private lastSnapshotMediaSec = -1;
+  private subtitleRenderInFlight = false;
   private rafId: number | null = null;
   private videoWidth = 0;
   private videoHeight = 0;
@@ -388,16 +404,21 @@ export class WebCodecsAdapter implements PlaybackAdapter {
     this.callbacks.onSnapshot({ isBuffering: true, isPlaying: false });
 
     try {
-      const sourceBlob = options.file ?? (await this.fetchBlobAsFile(options.src));
-      if (token !== this.runToken) return;
-
       const mb = this.mbModule ?? (await this.loader());
       if (token !== this.runToken) return;
       this.mbModule = mb;
 
+      const isInlineUrl = options.src.startsWith('blob:') || options.src.startsWith('data:');
+      const source = options.file
+        ? new mb.BlobSource(options.file)
+        : !isInlineUrl && typeof mb.UrlSource === 'function'
+          ? new mb.UrlSource(options.src)
+          : new mb.BlobSource(await this.fetchBlobAsFile(options.src));
+      if (token !== this.runToken) return;
+
       const input = new mb.Input({
         formats: mb.ALL_FORMATS,
-        source: new mb.BlobSource(sourceBlob)
+        source
       });
       this.input = input;
 
@@ -478,6 +499,9 @@ export class WebCodecsAdapter implements PlaybackAdapter {
     const resp = await fetch(src);
     if (!resp.ok) {
       throw new Error('Failed to read local media source.');
+    }
+    if (resp.status === 206) {
+      throw new Error('Media server returned a partial response instead of the full file.');
     }
     return resp.blob();
   }
@@ -626,6 +650,9 @@ export class WebCodecsAdapter implements PlaybackAdapter {
       void aIter.return(undefined).catch(() => undefined);
     }
     this.stopAudioSources();
+    this.audioClockActive = false;
+    this.awaitingAudioStart = false;
+    this.subtitleRenderInFlight = false;
     this.cancelRaf();
   }
 
@@ -640,14 +667,45 @@ export class WebCodecsAdapter implements PlaybackAdapter {
   }
 
   private startClock(fromMediaSec: number): void {
+    this.audioClockActive = false;
+    this.awaitingAudioStart = false;
     this.clockAnchorMediaSec = fromMediaSec;
     this.clockAnchorWallMs = performance.now();
   }
 
+  private anchorAudioClock(audioCtx: AudioContext, mediaSec: number, leadSec = AUDIO_START_LEAD_SEC): number {
+    const anchorCtxTime = audioCtx.currentTime + leadSec;
+    this.audioAnchorCtxTime = anchorCtxTime;
+    this.audioAnchorMediaSec = mediaSec;
+    this.audioClockActive = true;
+    this.awaitingAudioStart = false;
+    this.clockAnchorMediaSec = mediaSec;
+    this.clockAnchorWallMs = performance.now() + leadSec * 1000;
+    return anchorCtxTime;
+  }
+
   private readClock(): number {
     if (!this.isPlaying) return this.currentTime;
+    if (this.awaitingAudioStart) return this.clockAnchorMediaSec;
+    if (this.audioClockActive && this.audioCtx && this.audioCtx.state === 'running') {
+      const elapsedAudioSec = this.audioCtx.currentTime - this.audioAnchorCtxTime;
+      if (elapsedAudioSec <= 0) {
+        return this.audioAnchorMediaSec;
+      }
+      return this.audioAnchorMediaSec + elapsedAudioSec * this.playbackRate;
+    }
     const elapsedSec = ((performance.now() - this.clockAnchorWallMs) / 1000) * this.playbackRate;
-    return this.clockAnchorMediaSec + elapsedSec;
+    return this.clockAnchorMediaSec + Math.max(0, elapsedSec);
+  }
+
+  private renderSubtitleNonBlocking(mediaTime: number): void {
+    if (this.subtitleRenderInFlight) return;
+    this.subtitleRenderInFlight = true;
+    void this.subtitles
+      .renderAt(mediaTime, this.videoWidth, this.videoHeight)
+      .finally(() => {
+        this.subtitleRenderInFlight = false;
+      });
   }
 
   private startPlaybackLoops(startSec: number, token: number): void {
@@ -660,13 +718,44 @@ export class WebCodecsAdapter implements PlaybackAdapter {
     const abort = new AbortController();
     this.loopAbort = abort;
     const { signal } = abort;
-    this.startClock(startSec);
-
-    const videoSink = this.createVideoSink();
-    if (!videoSink) return;
-
     const audioTrack = this.audioTrack;
     const mbModule = this.mbModule;
+    const audioCtx = audioTrack ? this.ensureAudioContext() : null;
+    const gain = audioCtx ? this.gainNode : null;
+    const hasAudioPipeline = Boolean(audioTrack && audioCtx && gain);
+
+    // Coordinate startup so video waits briefly for audio to anchor, guaranteeing
+    // both share the exact same AudioContext master clock from frame 1.
+    let resolveAudioReady: () => void = () => undefined;
+    let audioReadySettled = !hasAudioPipeline;
+    const signalAudioReady = () => {
+      if (audioReadySettled) return;
+      audioReadySettled = true;
+      resolveAudioReady();
+    };
+    const audioReadyPromise = hasAudioPipeline
+      ? new Promise<void>((resolve) => {
+          resolveAudioReady = resolve;
+        })
+      : Promise.resolve();
+
+    if (hasAudioPipeline) {
+      this.awaitingAudioStart = true;
+      this.clockAnchorMediaSec = startSec;
+      this.clockAnchorWallMs = performance.now();
+    } else {
+      this.startClock(startSec);
+    }
+
+    this.lastSnapshotWallMs = 0;
+    this.lastSnapshotMediaSec = -1;
+
+    const videoSink = this.createVideoSink();
+    if (!videoSink) {
+      this.startClock(startSec);
+      signalAudioReady();
+      return;
+    }
 
     this.videoLoopDone = (async () => {
       // Wait briefly for any previous decoder loop to release GPU hardware decoder slots
@@ -676,7 +765,21 @@ export class WebCodecsAdapter implements PlaybackAdapter {
       ]);
       if (token !== this.runToken || !this.isPlaying || signal.aborted) return;
 
+      // Hold briefly for audio to anchor so video and audio start in lockstep.
+      // Bounded by AUDIO_READY_TIMEOUT_MS so slow/suspended audio never stalls video.
+      if (hasAudioPipeline) {
+        await Promise.race([
+          audioReadyPromise,
+          sleepAbortable(AUDIO_READY_TIMEOUT_MS, signal)
+        ]);
+        if (token !== this.runToken || !this.isPlaying || signal.aborted) return;
+        if (this.awaitingAudioStart) {
+          this.startClock(startSec);
+        }
+      }
+
       let firstFrame = true;
+      let lastDrawnWallMs = 0;
       const iter = videoSink.samples(startSec, undefined, { verifyKeyPackets: true });
       this.activeVideoIter = iter;
 
@@ -685,32 +788,73 @@ export class WebCodecsAdapter implements PlaybackAdapter {
           try {
             if (token !== this.runToken || !this.isPlaying || signal.aborted) return;
             const target = sample.timestamp;
+            const sampleDurationSec =
+              sample.duration > 0 && Number.isFinite(sample.duration) ? sample.duration : 1 / 30;
 
             if (firstFrame) {
               firstFrame = false;
               this.callbacks.onSnapshot({ isBuffering: false });
-              // Avoid stalling if the container starts at a non-zero PTS or sparse GOP
-              if (target > startSec + 0.25 || target < startSec - 1.5) {
+              // Only re-anchor when there is no active audio master clock; otherwise
+              // video must conform to audio to avoid instant A/V desync.
+              if (
+                !this.audioClockActive &&
+                (target > startSec + 0.25 || target < startSec - 1.5)
+              ) {
                 this.startClock(target);
               }
+              this.drawSample(sample);
+              this.currentTime = target;
+              lastDrawnWallMs = performance.now();
+              this.renderSubtitleNonBlocking(target);
+              continue;
             }
 
+            // Wait while the frame is early relative to the master clock
             while (token === this.runToken && this.isPlaying && !signal.aborted) {
               const now = this.readClock();
               const deltaMs = ((target - now) / this.playbackRate) * 1000;
               if (deltaMs <= 4) break;
-              // Re-anchor instead of stalling on large timestamp gaps
-              if (deltaMs > 1500) {
-                this.startClock(target);
+              // Re-anchor only if there is no audio master clock and there's a large gap
+              if (deltaMs > MAX_VIDEO_LEAD_GAP_SEC * 1000) {
+                if (!this.audioClockActive) {
+                  this.startClock(target);
+                }
                 break;
               }
               await sleepAbortable(Math.min(deltaMs, 40), signal);
             }
 
             if (token !== this.runToken || !this.isPlaying || signal.aborted) return;
+
+            // Drop late frames so slow HEVC decoding never spirals into lag / A/V desync.
+            const wallNow = performance.now();
+            const clockNow = this.readClock();
+            const latenessMs = ((clockNow - target) / this.playbackRate) * 1000;
+            const dropThresholdMs = Math.max(
+              MIN_DROP_THRESHOLD_MS,
+              (sampleDurationSec * 1000) / this.playbackRate
+            );
+
+            if (latenessMs > dropThresholdMs) {
+              // If video-only (no audio) is wildly behind (e.g. tab sleep), re-anchor cleanly.
+              if (!this.audioClockActive && latenessMs > MAX_VIDEO_ONLY_LAG_MS) {
+                this.startClock(target);
+                this.drawSample(sample);
+                this.currentTime = target;
+                lastDrawnWallMs = wallNow;
+                this.renderSubtitleNonBlocking(target);
+                continue;
+              }
+              // Keep drawing periodically even under extreme overload so the image never freezes.
+              if (wallNow - lastDrawnWallMs < MAX_FRAME_SKIP_WALL_MS) {
+                continue;
+              }
+            }
+
             this.drawSample(sample);
             this.currentTime = target;
-            void this.subtitles.renderAt(target, this.videoWidth, this.videoHeight);
+            lastDrawnWallMs = wallNow;
+            this.renderSubtitleNonBlocking(target);
           } finally {
             sample.close();
           }
@@ -748,11 +892,9 @@ export class WebCodecsAdapter implements PlaybackAdapter {
       }
     })();
 
-    if (audioTrack) {
-      const audioCtx = this.ensureAudioContext();
-      const gain = this.gainNode;
-      if (audioCtx && gain) {
-        this.audioLoopDone = (async () => {
+    if (audioTrack && audioCtx && gain) {
+      this.audioLoopDone = (async () => {
+        try {
           await Promise.race([
             prevAudio.catch(() => undefined),
             new Promise<void>((resolve) => setTimeout(resolve, 120))
@@ -765,16 +907,42 @@ export class WebCodecsAdapter implements PlaybackAdapter {
           const audioSink = new mbModule.AudioBufferSink(audioTrack);
           const iter = audioSink.buffers(startSec);
           this.activeAudioIter = iter;
-          const anchorCtxTime = audioCtx.currentTime + 0.05;
 
           try {
+            let anchored = false;
             for await (const chunk of iter) {
               if (token !== this.runToken || !this.isPlaying || signal.aborted) return;
-              const offsetSec = (chunk.timestamp - startSec) / this.playbackRate;
-              const scheduleAt = anchorCtxTime + offsetSec;
-              if (scheduleAt + chunk.duration < audioCtx.currentTime) {
+
+              if (!anchored) {
+                if (audioCtx.state !== 'running') {
+                  signalAudioReady();
+                  continue;
+                }
+                // If video already started on the fallback wall clock, lock audio onto
+                // the current playback position instead of rewinding/desyncing.
+                const anchorMedia = this.awaitingAudioStart ? startSec : this.readClock();
+                this.anchorAudioClock(audioCtx, anchorMedia, AUDIO_START_LEAD_SEC);
+                anchored = true;
+                signalAudioReady();
+              }
+
+              // Re-anchor seamlessly if AudioContext was suspended and resumed mid-playback.
+              if (this.audioClockActive && audioCtx.state !== 'running') {
+                const fallbackNow = this.readClock();
+                this.startClock(fallbackNow);
+                anchored = false;
                 continue;
               }
+
+              const chunkDurWall = chunk.duration / this.playbackRate;
+              const offsetSec = (chunk.timestamp - this.audioAnchorMediaSec) / this.playbackRate;
+              const scheduleAt = this.audioAnchorCtxTime + offsetSec;
+              const ctxNow = audioCtx.currentTime;
+
+              if (scheduleAt + chunkDurWall <= ctxNow) {
+                continue;
+              }
+
               while (
                 token === this.runToken &&
                 this.isPlaying &&
@@ -785,6 +953,13 @@ export class WebCodecsAdapter implements PlaybackAdapter {
               }
               if (token !== this.runToken || !this.isPlaying || signal.aborted) return;
 
+              const playNow = audioCtx.currentTime;
+              const lateByWall = Math.max(0, playNow - scheduleAt);
+              const sourceOffsetSec = lateByWall * this.playbackRate;
+              if (sourceOffsetSec >= chunk.duration) {
+                continue;
+              }
+
               const node = audioCtx.createBufferSource();
               node.buffer = chunk.buffer;
               node.playbackRate.value = this.playbackRate;
@@ -794,7 +969,7 @@ export class WebCodecsAdapter implements PlaybackAdapter {
                 node.disconnect();
               };
               this.activeAudioSources.add(node);
-              node.start(Math.max(audioCtx.currentTime, scheduleAt));
+              node.start(Math.max(playNow, scheduleAt), sourceOffsetSec);
             }
           } catch {
             // Audio failure should not crash video playback
@@ -804,15 +979,25 @@ export class WebCodecsAdapter implements PlaybackAdapter {
             }
             void iter.return(undefined).catch(() => undefined);
           }
-        })();
-      }
+        } finally {
+          signalAudioReady();
+        }
+      })();
     }
 
     this.cancelRaf();
     const tick = () => {
       if (token !== this.runToken || !this.isPlaying || signal.aborted) return;
+      const wallNow = performance.now();
       const now = Math.min(this.duration || Number.MAX_SAFE_INTEGER, this.readClock());
-      this.callbacks.onSnapshot({ currentTime: now });
+      if (
+        wallNow - this.lastSnapshotWallMs >= SNAPSHOT_THROTTLE_MS ||
+        Math.abs(now - this.lastSnapshotMediaSec) >= 0.25
+      ) {
+        this.lastSnapshotWallMs = wallNow;
+        this.lastSnapshotMediaSec = now;
+        this.callbacks.onSnapshot({ currentTime: now });
+      }
       this.rafId = requestAnimationFrame(tick);
     };
     this.rafId = requestAnimationFrame(tick);

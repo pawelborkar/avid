@@ -316,4 +316,357 @@ describe('WebCodecsAdapter', () => {
     expect(callbacks.onError).not.toHaveBeenCalled();
     adapter.destroy();
   });
+
+  it('drops late video frames when behind the audio master clock and always closes samples', async () => {
+    const originalAudioContext = (window as Window & { AudioContext?: unknown }).AudioContext;
+    let fakeCtxTime = 1.0;
+    const startedCalls: Array<{ when: number; offset?: number }> = [];
+
+    class FakeAudioBufferSourceNode {
+      buffer: unknown = null;
+      playbackRate = { value: 1 };
+      onended: (() => void) | null = null;
+      connect = vi.fn();
+      disconnect = vi.fn();
+      stop = vi.fn();
+      start = vi.fn((when = 0, offset?: number) => {
+        startedCalls.push({ when, offset });
+      });
+    }
+
+    class FakeAudioContext {
+      state: AudioContextState = 'running';
+      get currentTime() {
+        return fakeCtxTime;
+      }
+      resume = vi.fn(async () => {
+        this.state = 'running';
+      });
+      close = vi.fn(async () => {
+        this.state = 'closed';
+      });
+      destination = {};
+      createGain = () => ({ gain: { value: 1 }, connect: vi.fn() });
+      createBufferSource = () => new FakeAudioBufferSourceNode();
+    }
+
+    (window as Window & { AudioContext?: unknown }).AudioContext = FakeAudioContext;
+
+    try {
+      const drawnTimestamps: number[] = [];
+      const closedTimestamps: number[] = [];
+      const makeSample = (ts: number) => ({
+        timestamp: ts,
+        duration: 0.04,
+        displayWidth: 640,
+        displayHeight: 360,
+        draw: vi.fn(() => {
+          drawnTimestamps.push(ts);
+        }),
+        close: vi.fn(() => {
+          closedTimestamps.push(ts);
+        })
+      });
+
+      const fakeModule = {
+        Input: class {
+          computeDuration = vi.fn(async () => 10);
+          getPrimaryVideoTrack = vi.fn(async () => ({
+            canDecode: vi.fn(async () => true),
+            displayWidth: 640,
+            displayHeight: 360
+          }));
+          getPrimaryAudioTrack = vi.fn(async () => ({
+            canDecode: vi.fn(async () => true)
+          }));
+          dispose = vi.fn();
+        },
+        ALL_FORMATS: [],
+        BlobSource: class {},
+        VideoSampleSink: class {
+          async getSample() {
+            return makeSample(0);
+          }
+          async *samples() {
+            // Frame 0 draws as first frame, then jump audio clock ahead to 0.30s
+            // so frames 0.04, 0.08, 0.12 are late and must be dropped while 0.30 draws.
+            yield makeSample(0);
+            fakeCtxTime = 1.35; // anchorCtxTime was 1.05 -> audio media time is now 0.30s
+            yield makeSample(0.04);
+            yield makeSample(0.08);
+            yield makeSample(0.12);
+            yield makeSample(0.30);
+          }
+        },
+        AudioBufferSink: class {
+          async *buffers() {
+            yield { buffer: {} as AudioBuffer, timestamp: 0, duration: 1.0 };
+          }
+        }
+      };
+
+      const ended = new Promise<void>((resolve) => {
+        const adapter = new WebCodecsAdapter(
+          {
+            onSnapshot: vi.fn(),
+            onEnded: () => resolve(),
+            onError: vi.fn()
+          },
+          async () => fakeModule
+        );
+        const host = document.createElement('div');
+        mockCanvas2d();
+        adapter.mount(host);
+        void adapter.load({
+          src: 'blob:sync',
+          file: new File(['mkv'], 'hevc-sync.mkv', { type: 'video/x-matroska' }),
+          autoplay: true,
+          startSeconds: 0
+        }).then(() => {
+          // Ensure cleanup runs after ended resolves
+          void ended.then(() => adapter.destroy());
+        });
+      });
+
+      await ended;
+
+      // Preview frame (0) + playback first frame (0) + caught-up frame (0.30) drawn;
+      // late frames 0.04, 0.08, 0.12 were dropped!
+      expect(drawnTimestamps).not.toContain(0.04);
+      expect(drawnTimestamps).not.toContain(0.08);
+      expect(drawnTimestamps).not.toContain(0.12);
+      expect(drawnTimestamps).toContain(0.30);
+      // Every sample was still properly closed to prevent GPU/RAM leaks
+      expect(closedTimestamps).toEqual(expect.arrayContaining([0, 0.04, 0.08, 0.12, 0.30]));
+      expect(startedCalls.length).toBeGreaterThanOrEqual(1);
+    } finally {
+      if (originalAudioContext === undefined) {
+        delete (window as Window & { AudioContext?: unknown }).AudioContext;
+      } else {
+        (window as Window & { AudioContext?: unknown }).AudioContext = originalAudioContext;
+      }
+    }
+  });
+
+  it('schedules partially late audio chunks with sample-accurate offset and respects playbackRate', async () => {
+    const originalAudioContext = (window as Window & { AudioContext?: unknown }).AudioContext;
+    const fakeCtxTime = 2.0;
+    const startedCalls: Array<{ when: number; offset?: number; rate: number }> = [];
+
+    class FakeAudioBufferSourceNode {
+      buffer: unknown = null;
+      playbackRate = { value: 1 };
+      onended: (() => void) | null = null;
+      connect = vi.fn();
+      disconnect = vi.fn();
+      stop = vi.fn();
+      start = vi.fn((when = 0, offset?: number) => {
+        startedCalls.push({ when, offset, rate: this.playbackRate.value });
+      });
+    }
+
+    class FakeAudioContext {
+      state: AudioContextState = 'running';
+      currentTime = fakeCtxTime;
+      resume = vi.fn(async () => undefined);
+      close = vi.fn(async () => undefined);
+      destination = {};
+      createGain = () => ({ gain: { value: 1 }, connect: vi.fn() });
+      createBufferSource = () => new FakeAudioBufferSourceNode();
+    }
+
+    (window as Window & { AudioContext?: unknown }).AudioContext = FakeAudioContext;
+
+    try {
+      const fakeModule = {
+        Input: class {
+          computeDuration = vi.fn(async () => 10);
+          getPrimaryVideoTrack = vi.fn(async () => ({
+            canDecode: vi.fn(async () => true),
+            displayWidth: 640,
+            displayHeight: 360
+          }));
+          getPrimaryAudioTrack = vi.fn(async () => ({
+            canDecode: vi.fn(async () => true)
+          }));
+          dispose = vi.fn();
+        },
+        ALL_FORMATS: [],
+        BlobSource: class {},
+        VideoSampleSink: class {
+          async getSample() {
+            return null;
+          }
+          async *samples() {
+            yield {
+              timestamp: 5.0,
+              duration: 0.04,
+              displayWidth: 640,
+              displayHeight: 360,
+              draw: vi.fn(),
+              close: vi.fn()
+            };
+          }
+        },
+        AudioBufferSink: class {
+          async *buffers() {
+            // Chunk starts at 4.0s with duration 0.5s at playbackRate=2.0 -> expires at 4.25s (< 5.0s)
+            yield { buffer: {} as AudioBuffer, timestamp: 4.0, duration: 0.5 };
+            // Chunk starts at 4.8s with duration 0.5s at playbackRate=2.0 -> ends at 5.05s (> 5.0s)
+            // Should be scheduled immediately with offset into the buffer!
+            yield { buffer: {} as AudioBuffer, timestamp: 4.8, duration: 0.5 };
+          }
+        }
+      };
+
+      const ended = new Promise<void>((resolve) => {
+        const adapter = new WebCodecsAdapter(
+          {
+            onSnapshot: vi.fn(),
+            onEnded: () => resolve(),
+            onError: vi.fn()
+          },
+          async () => fakeModule
+        );
+        const host = document.createElement('div');
+        mockCanvas2d();
+        adapter.mount(host);
+        void adapter.load({
+          src: 'blob:rate',
+          file: new File(['mkv'], 'hevc-rate.mkv', { type: 'video/x-matroska' }),
+          autoplay: true,
+          startSeconds: 5.0,
+          playbackRate: 2.0
+        }).then(() => {
+          void ended.then(() => adapter.destroy());
+        });
+      });
+
+      await ended;
+
+      // Only the second chunk should be scheduled (the first already expired at 2x speed)
+      expect(startedCalls).toHaveLength(1);
+      const call = startedCalls[0]!;
+      expect(call.rate).toBe(2.0);
+      expect(call.when).toBe(fakeCtxTime);
+      expect(call.offset).toBeCloseTo(0.1, 2);
+    } finally {
+      if (originalAudioContext === undefined) {
+        delete (window as Window & { AudioContext?: unknown }).AudioContext;
+      } else {
+        (window as Window & { AudioContext?: unknown }).AudioContext = originalAudioContext;
+      }
+    }
+  });
+
+  it('uses mediabunny UrlSource for external URLs without fetching the full blob', async () => {
+    const urlSourceSpy = vi.fn();
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+    const fakeModule = {
+      Input: class {
+        computeDuration = vi.fn(async () => 60);
+        getPrimaryVideoTrack = vi.fn(async () => ({
+          canDecode: vi.fn(async () => true),
+          displayWidth: 1280,
+          displayHeight: 720
+        }));
+        getPrimaryAudioTrack = vi.fn(async () => null);
+        dispose = vi.fn();
+      },
+      ALL_FORMATS: [],
+      BlobSource: class {},
+      UrlSource: class {
+        constructor(url: string) {
+          urlSourceSpy(url);
+        }
+      },
+      VideoSampleSink: class {
+        async getSample() {
+          return null;
+        }
+        async *samples() {
+          // empty
+        }
+      },
+      AudioBufferSink: class {
+        async *buffers() {
+          // empty
+        }
+      }
+    };
+
+    const callbacks = {
+      onSnapshot: vi.fn(),
+      onEnded: vi.fn(),
+      onError: vi.fn()
+    };
+
+    const adapter = new WebCodecsAdapter(callbacks, async () => fakeModule);
+    const host = document.createElement('div');
+    mockCanvas2d();
+    adapter.mount(host);
+
+    await adapter.load({
+      src: 'http://avid-media.localhost/ext-1',
+      fileName: 'movie.mkv',
+      mimeType: 'video/x-matroska',
+      autoplay: false
+    });
+
+    expect(urlSourceSpy).toHaveBeenCalledWith('http://avid-media.localhost/ext-1');
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(callbacks.onError).not.toHaveBeenCalled();
+    adapter.destroy();
+  });
+
+  it('rejects HTTP 206 partial responses when falling back to fetch()', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(new Uint8Array([1, 2, 3]), { status: 206 })
+    );
+
+    const fakeModule = {
+      Input: class {
+        computeDuration = vi.fn(async () => 0);
+        getPrimaryVideoTrack = vi.fn(async () => null);
+        getPrimaryAudioTrack = vi.fn(async () => null);
+        dispose = vi.fn();
+      },
+      ALL_FORMATS: [],
+      BlobSource: class {},
+      VideoSampleSink: class {
+        async getSample() {
+          return null;
+        }
+        async *samples() {
+          // empty
+        }
+      },
+      AudioBufferSink: class {
+        async *buffers() {
+          // empty
+        }
+      }
+    };
+
+    const callbacks = {
+      onSnapshot: vi.fn(),
+      onEnded: vi.fn(),
+      onError: vi.fn()
+    };
+
+    const adapter = new WebCodecsAdapter(callbacks, async () => fakeModule);
+    const host = document.createElement('div');
+    mockCanvas2d();
+    adapter.mount(host);
+
+    await adapter.load({
+      src: 'http://avid-media.localhost/ext-2',
+      fileName: 'large.mkv',
+      autoplay: false
+    });
+
+    expect(callbacks.onError).toHaveBeenCalledWith(expect.stringContaining('partial response'));
+    adapter.destroy();
+  });
 });

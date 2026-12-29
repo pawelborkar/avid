@@ -6,7 +6,7 @@ import {
   stripForbiddenKeys
 } from '../utils/security';
 
-export const DB_NAME = 'aether-glass-cinema-v2';
+export const DB_NAME = 'avid-cinema-v2';
 export const DB_VERSION = 1;
 
 export const STORES = {

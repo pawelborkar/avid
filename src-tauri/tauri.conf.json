@@ -1,8 +1,8 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "productName": "Aether Player",
+  "productName": "Avid",
   "version": "1.0.0",
-  "identifier": "com.aether.glassplayer",
+  "identifier": "com.avid.player",
   "build": {
     "beforeDevCommand": "bun run dev",
     "devUrl": "http://localhost:5173",
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "Aether Player",
+        "title": "Avid",
         "width": 1280,
         "height": 800,
         "minWidth": 720,
@@ -22,7 +22,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self' https://www.youtube.com https://s.ytimg.com 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://i.ytimg.com https://*.ytimg.com https://*.googleusercontent.com; media-src 'self' blob: data:; frame-src https://www.youtube.com https://www.youtube-nocookie.com; connect-src 'self' blob: https://noembed.com https://www.googleapis.com https://www.youtube.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'"
+      "csp": "default-src 'self'; script-src 'self' https://www.youtube.com https://s.ytimg.com 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://i.ytimg.com https://*.ytimg.com https://*.googleusercontent.com; media-src 'self' blob: data: avid-media: http://avid-media.localhost https://avid-media.localhost; frame-src https://www.youtube.com https://www.youtube-nocookie.com; connect-src 'self' blob: avid-media: http://avid-media.localhost https://avid-media.localhost https://noembed.com https://www.googleapis.com https://www.youtube.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'"
     }
   },
   "bundle": {
@@ -34,6 +34,76 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "fileAssociations": [
+      {
+        "ext": ["mp4", "m4v", "mov"],
+        "name": "Avid Video (MP4)",
+        "description": "Open in Avid",
+        "mimeType": "video/mp4",
+        "role": "Viewer"
+      },
+      {
+        "ext": ["webm"],
+        "name": "Avid Video (WebM)",
+        "description": "Open in Avid",
+        "mimeType": "video/webm",
+        "role": "Viewer"
+      },
+      {
+        "ext": ["mkv"],
+        "name": "Avid Video (MKV)",
+        "description": "Open in Avid",
+        "mimeType": "video/x-matroska",
+        "role": "Viewer"
+      },
+      {
+        "ext": ["ogg", "ogv"],
+        "name": "Avid Video (Ogg)",
+        "description": "Open in Avid",
+        "mimeType": "video/ogg",
+        "role": "Viewer"
+      },
+      {
+        "ext": ["avi"],
+        "name": "Avid Video (AVI)",
+        "description": "Open in Avid",
+        "mimeType": "video/x-msvideo",
+        "role": "Viewer"
+      },
+      {
+        "ext": ["wmv"],
+        "name": "Avid Video (WMV)",
+        "description": "Open in Avid",
+        "mimeType": "video/x-ms-wmv",
+        "role": "Viewer"
+      },
+      {
+        "ext": ["flv"],
+        "name": "Avid Video (FLV)",
+        "description": "Open in Avid",
+        "mimeType": "video/x-flv",
+        "role": "Viewer"
+      },
+      {
+        "ext": ["ts", "m2ts"],
+        "name": "Avid Video (MPEG-TS)",
+        "description": "Open in Avid",
+        "mimeType": "video/mp2t",
+        "role": "Viewer"
+      },
+      {
+        "ext": ["mpg", "mpeg"],
+        "name": "Avid Video (MPEG)",
+        "description": "Open in Avid",
+        "mimeType": "video/mpeg",
+        "role": "Viewer"
+      }
+    ],
+    "windows": {
+      "nsis": {
+        "installerHooks": "./windows/installer-hooks.nsh"
+      }
+    }
   }
 }

@@ -1,6 +1,6 @@
 # Microsoft Store Code Signing & Publishing
 
-This guide documents how to build, code-sign, verify, and publish **Aether Player** (`com.aether.glassplayer`) to the Microsoft Store using Tauri v2 best practices.
+This guide documents how to build, code-sign, verify, and publish **Avid** (`com.avid.player`) to the Microsoft Store using Tauri v2 best practices.
 
 ## EXE/MSI vs. MSIX — Important Signing Rule
 
@@ -85,17 +85,17 @@ just msstore-verify-sig
 just msstore-release
 
 # 4. Upload the signed installer to a stable HTTPS host (e.g. GitHub Release), then:
-just msstore-draft "https://github.com/<owner>/<repo>/releases/download/v1.0.0/Aether.Player_1.0.0_x64-setup.exe"
+just msstore-draft "https://github.com/<owner>/<repo>/releases/download/v1.0.0/Avid_1.0.0_x64-setup.exe"
 
 # 5. When ready to submit for certification:
-just msstore-publish "https://github.com/<owner>/<repo>/releases/download/v1.0.0/Aether.Player_1.0.0_x64-setup.exe"
+just msstore-publish "https://github.com/<owner>/<repo>/releases/download/v1.0.0/Avid_1.0.0_x64-setup.exe"
 ```
 
 ### Dry-Run Validation
 Preview the exact Store submission JSON without authenticating or submitting:
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/publish-msstore.ps1 `
-  -PackageUrl "https://example.com/Aether.Player_1.0.0_x64-setup.exe" `
+  -PackageUrl "https://example.com/Avid_1.0.0_x64-setup.exe" `
   -DryRun
 ```
 

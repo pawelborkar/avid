@@ -61,7 +61,9 @@ describe('security utilities', () => {
       backdropDim: 4,
       accentColor: 'red;position:fixed',
       playbackRate: 42,
-      videoFit: 'stretch'
+      videoFit: 'stretch',
+      volume: 2.5,
+      muted: 'yes'
     });
 
     expect(cleaned.appTitle.length).toBe(80);
@@ -74,6 +76,8 @@ describe('security utilities', () => {
     expect(cleaned.accentColor).toBe(DEFAULT_SETTINGS.accentColor);
     expect(cleaned.playbackRate).toBe(1);
     expect(cleaned.videoFit).toBe('contain');
+    expect(cleaned.volume).toBe(1);
+    expect(cleaned.muted).toBe(false);
   });
 
   it('deduplicates, validates, and caps recentCustomBackgrounds at 4', () => {

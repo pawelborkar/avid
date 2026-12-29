@@ -1,5 +1,14 @@
 import { describe, it, expect, vi } from 'vitest';
-import { fetchYouTubeOEmbed, fetchYouTubePlaylistTitle, parseYouTubeInput } from './youtube';
+import {
+  YOUTUBE_API_KEY_COOKIE_NAME,
+  clearSavedYouTubeApiKey,
+  createYouTubeSearchProvider,
+  fetchYouTubeOEmbed,
+  fetchYouTubePlaylistTitle,
+  getSavedYouTubeApiKey,
+  parseYouTubeInput,
+  saveYouTubeApiKey
+} from './youtube';
 
 describe('parseYouTubeInput', () => {
   it('parses standard watch URLs', () => {
@@ -123,5 +132,46 @@ describe('fetchYouTubePlaylistTitle', () => {
     const mockFetch = vi.fn<typeof fetch>().mockRejectedValue(new Error('offline'));
     expect(await fetchYouTubePlaylistTitle('bad', mockFetch)).toBeNull();
     expect(await fetchYouTubePlaylistTitle('PL4CFIoQ123456', mockFetch)).toBeNull();
+  });
+});
+
+describe('API key cookie storage and provider', () => {
+  it('saves, reads, and clears the YouTube API key in document.cookie', () => {
+    clearSavedYouTubeApiKey();
+    expect(getSavedYouTubeApiKey()).toBe('');
+
+    saveYouTubeApiKey('  AIzaSyTestKey1234567890  ');
+    expect(document.cookie).toContain(`${YOUTUBE_API_KEY_COOKIE_NAME}=AIzaSyTestKey1234567890`);
+    expect(getSavedYouTubeApiKey()).toBe('AIzaSyTestKey1234567890');
+
+    clearSavedYouTubeApiKey();
+    expect(getSavedYouTubeApiKey()).toBe('');
+  });
+
+  it('creates an unconfigured provider when no key or proxy is present', () => {
+    const provider = createYouTubeSearchProvider({ apiKey: '', env: {} });
+    expect(provider.isConfigured).toBe(false);
+    expect(provider.providerLabel).toBe('Unconfigured');
+  });
+
+  it('prefers user-supplied API key when provided and retrieves latest cookie on search', async () => {
+    saveYouTubeApiKey('AIzaSyCookieKey1234567890');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      json: async () => ({ items: [] })
+    } as Response);
+
+    const provider = createYouTubeSearchProvider({
+      apiKey: 'AIzaSyInitialKey1234567890',
+      env: {}
+    });
+    expect(provider.isConfigured).toBe(true);
+    expect(provider.providerLabel).toBe('Your API Key');
+
+    await provider.search('lofi', 'videos');
+    expect(fetchSpy).toHaveBeenCalledWith(expect.stringContaining('key=AIzaSyCookieKey1234567890'));
+
+    fetchSpy.mockRestore();
+    clearSavedYouTubeApiKey();
   });
 });

@@ -18,6 +18,8 @@ const UNSNIFFABLE_CONTAINER_MIMES = new Set([
   'video/x-flv'
 ]);
 
+const UNSNIFFABLE_CONTAINER_EXT_RE = /\.(mkv|ts|m2ts|avi|wmv|flv)$/i;
+
 const BLACK_SCREEN_CHECK_DELAY_MS = 650;
 
 export class VideoJsAdapter implements PlaybackAdapter {
@@ -270,7 +272,9 @@ export class VideoJsAdapter implements PlaybackAdapter {
     this.hideNativeControls();
 
     const lowerMime = (options.mimeType || '').toLowerCase();
-    const shouldOmitType = UNSNIFFABLE_CONTAINER_MIMES.has(lowerMime);
+    const shouldOmitType =
+      UNSNIFFABLE_CONTAINER_MIMES.has(lowerMime) ||
+      Boolean(options.fileName && UNSNIFFABLE_CONTAINER_EXT_RE.test(options.fileName));
     if (shouldOmitType) {
       this.player.src({ src: options.src });
     } else {

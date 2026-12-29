@@ -14,7 +14,7 @@ const samplePlaylists: Playlist[] = [
 describe('PlaylistSidebar', () => {
   function baseProps(overrides: Record<string, unknown> = {}) {
     return {
-      appTitle: 'Aether Player',
+      appTitle: 'Avid',
       playlists: samplePlaylists,
       selectedPlaylistId: 'p1',
       playingPlaylistId: null,

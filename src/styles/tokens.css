@@ -1,12 +1,17 @@
 /* Apple HIG / Liquid Glass Design Tokens & Theme Defaults */
 :root {
-  --glass-blur: 28px;
-  --glass-blur-float: clamp(20px, calc(var(--glass-blur) * 1.15), 44px);
-  --glass-blur-subtle: clamp(12px, calc(var(--glass-blur) * 0.65), 24px);
-  --glass-opacity: 0.44;
+  --glass-blur-user: 24px;
+  --glass-opacity-user: 0.46;
+  --glass-blur: var(--glass-blur-user);
+  --glass-blur-float: clamp(0px, calc(var(--glass-blur) * 1.15), 48px);
+  --glass-blur-subtle: clamp(0px, calc(var(--glass-blur) * 0.65), 24px);
+  --glass-opacity: var(--glass-opacity-user);
   --glass-opacity-panel: clamp(0.14, calc(var(--glass-opacity) * 0.68), 0.74);
+  --glass-opacity-panel-top: clamp(0.19, calc(var(--glass-opacity) * 0.68 + 0.05), 0.79);
   --glass-opacity-float: clamp(0.24, calc(var(--glass-opacity) * 0.88), 0.8);
+  --glass-opacity-float-top: clamp(0.28, calc(var(--glass-opacity) * 0.88 + 0.04), 0.84);
   --glass-opacity-deep: clamp(0.32, calc(var(--glass-opacity) * 1.02), 0.84);
+  --glass-scrim-alpha: 0.44;
   --glass-saturate: 190%;
   --backdrop-dim: 0.36;
   --accent: #0a84ff;
@@ -37,12 +42,12 @@
   );
   --glass-surface-panel: linear-gradient(
     165deg,
-    rgba(28, 33, 46, calc(var(--glass-opacity-panel) + 0.05)) 0%,
+    rgba(28, 33, 46, var(--glass-opacity-panel-top)) 0%,
     rgba(16, 19, 28, var(--glass-opacity-panel)) 100%
   );
   --glass-surface-float: linear-gradient(
     165deg,
-    rgba(32, 37, 52, calc(var(--glass-opacity-float) + 0.04)) 0%,
+    rgba(32, 37, 52, var(--glass-opacity-float-top)) 0%,
     rgba(16, 19, 29, var(--glass-opacity-float)) 100%
   );
   --glass-surface-control: rgba(255, 255, 255, 0.07);
@@ -97,8 +102,11 @@
 @media (prefers-reduced-transparency: reduce) {
   :root {
     --glass-opacity-panel: 0.94;
+    --glass-opacity-panel-top: 0.96;
     --glass-opacity-float: 0.96;
+    --glass-opacity-float-top: 0.98;
     --glass-opacity-deep: 0.98;
+    --glass-scrim-alpha: 0.72;
     --glass-blur: 0px;
     --glass-blur-float: 0px;
     --glass-blur-subtle: 0px;
@@ -109,7 +117,10 @@
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   :root {
     --glass-opacity-panel: 0.88;
+    --glass-opacity-panel-top: 0.92;
     --glass-opacity-float: 0.92;
+    --glass-opacity-float-top: 0.95;
     --glass-opacity-deep: 0.94;
+    --glass-scrim-alpha: 0.72;
   }
 }

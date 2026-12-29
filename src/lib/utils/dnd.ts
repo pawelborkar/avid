@@ -1,4 +1,4 @@
-const TRACK_DRAG_SYMBOL = Symbol('aether-track-drag');
+const TRACK_DRAG_SYMBOL = Symbol('avid-track-drag');
 
 export interface TrackDragData {
   trackId: string;

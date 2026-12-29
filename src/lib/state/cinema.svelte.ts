@@ -54,8 +54,18 @@ export interface ToastItem {
 
 export interface ResolvedLocalSource {
   file?: File;
+  externalUrl?: string;
   needsPermission?: boolean;
   missing?: boolean;
+}
+
+export interface ExternalMediaEntry {
+  token: string;
+  path: string;
+  fileName: string;
+  mimeType: string;
+  size: number;
+  url: string;
 }
 
 export interface CinemaStoreDeps {
@@ -121,6 +131,7 @@ export class CinemaStore {
   private lastSavedPositionSec = 0;
   private activeFile: File | null = null;
   private readonly sessionFiles = new Map<string, File>();
+  private readonly sessionExternalUrls = new Map<string, string>();
   private readonly sessionOnlyMediaIds = new Set<string>();
   private readonly urlManager: ObjectUrlManager;
   private readonly toastTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -474,6 +485,11 @@ export class CinemaStore {
   }
 
   private async resolveLocalMedia(mediaId: string, allowPrompt: boolean): Promise<ResolvedLocalSource> {
+    const externalUrl = this.sessionExternalUrls.get(mediaId);
+    if (externalUrl) {
+      return { externalUrl };
+    }
+
     const sessionFile = this.sessionFiles.get(mediaId);
     if (sessionFile) {
       return { file: sessionFile };
@@ -571,7 +587,7 @@ export class CinemaStore {
       return false;
     }
 
-    if (resolved.missing || !resolved.file) {
+    if (resolved.missing || (!resolved.file && !resolved.externalUrl)) {
       this.revokeCurrentUrl();
       this.activeFile = null;
       this.activeEngine = null;
@@ -582,19 +598,37 @@ export class CinemaStore {
       return false;
     }
 
-    const nextUrl = this.trackUrl(resolved.file);
+    if (resolved.externalUrl) {
+      this.revokeCurrentUrl();
+      this.activeFile = null;
+      this.activeEngine = 'local';
+      this.currentYoutubeId = null;
+      this.currentObjectUrl = resolved.externalUrl;
+      this.currentFileName = track.fileName;
+      this.currentMimeType = inferVideoMimeType(track.fileName, track.mimeType);
+      this.loadedStartSeconds = track.lastPosition ?? 0;
+      this.currentTime = track.lastPosition ?? 0;
+      this.duration = track.duration ?? 0;
+      this.bufferedEnd = 0;
+      this.playbackQuality = null;
+      this.isBuffering = true;
+      return true;
+    }
+
+    const file = resolved.file!;
+    const nextUrl = this.trackUrl(file);
     if (token !== this.playRequestToken) {
       this.revokeUrl(nextUrl);
       return false;
     }
 
     this.revokeCurrentUrl();
-    this.activeFile = resolved.file;
+    this.activeFile = file;
     this.activeEngine = 'local';
     this.currentYoutubeId = null;
     this.currentObjectUrl = nextUrl;
     this.currentFileName = track.fileName;
-    this.currentMimeType = inferVideoMimeType(track.fileName, resolved.file.type || track.mimeType);
+    this.currentMimeType = inferVideoMimeType(track.fileName, file.type || track.mimeType);
     this.loadedStartSeconds = track.lastPosition ?? 0;
     this.currentTime = track.lastPosition ?? 0;
     this.duration = track.duration ?? 0;
@@ -607,6 +641,54 @@ export class CinemaStore {
   async grantPendingPermission(): Promise<boolean> {
     if (!this.playingPlaylistId || !this.needsPermissionTrackId) return false;
     return this.playTrack(this.playingPlaylistId, this.needsPermissionTrackId, true);
+  }
+
+  async openExternalMediaEntries(entries: ExternalMediaEntry[]): Promise<number> {
+    if (!entries.length) return 0;
+
+    let targetPlaylist = this.selectedPlaylist;
+    if (!targetPlaylist) {
+      targetPlaylist = await this.createPlaylist('Library');
+    }
+    if (!targetPlaylist) return 0;
+
+    let firstTrackId: string | null = null;
+    let added = 0;
+    for (const entry of entries) {
+      if (!entry.url || !entry.fileName) continue;
+      const mediaId = `ext-${entry.token || createId()}`;
+      this.sessionExternalUrls.set(mediaId, entry.url);
+      this.sessionOnlyMediaIds.add(mediaId);
+
+      const item: LocalVideoItem = {
+        id: createId(),
+        source: 'local',
+        mediaId,
+        title: cleanFileTitle(entry.fileName),
+        fileName: entry.fileName,
+        mimeType: inferVideoMimeType(entry.fileName, entry.mimeType),
+        size: entry.size ?? 0,
+        duration: 0,
+        lastPosition: 0,
+        addedAt: Date.now(),
+        thumbnail: null,
+        relativePath: entry.path || entry.fileName
+      };
+
+      targetPlaylist.items.push(item);
+      if (!firstTrackId) firstTrackId = item.id;
+      added += 1;
+    }
+
+    if (added > 0 && firstTrackId) {
+      this.selectedPlaylistId = targetPlaylist.id;
+      if (this.shuffleEnabled && this.playingPlaylistId === targetPlaylist.id) {
+        this.rebuildShuffleOrder(targetPlaylist.id, this.playingTrackId);
+      }
+      await this.playTrack(targetPlaylist.id, firstTrackId);
+    }
+
+    return added;
   }
 
   stopPlayback(): void {

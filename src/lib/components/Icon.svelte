@@ -1,10 +1,16 @@
 <script lang="ts">
+  import Check from '@lucide/svelte/icons/check';
+  import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import CircleExclamationPoint from '@lucide/svelte/icons/circle-exclamation-point';
   import ExternalLink from '@lucide/svelte/icons/external-link';
+  import Eye from '@lucide/svelte/icons/eye';
+  import EyeOff from '@lucide/svelte/icons/eye-off';
   import Film from '@lucide/svelte/icons/film';
   import FolderPlus from '@lucide/svelte/icons/folder-plus';
   import GripVertical from '@lucide/svelte/icons/grip-vertical';
+  import KeyRound from '@lucide/svelte/icons/key-round';
   import Keyboard from '@lucide/svelte/icons/keyboard';
+  import Link2 from '@lucide/svelte/icons/link-2';
   import ListVideo from '@lucide/svelte/icons/list-video';
   import Lock from '@lucide/svelte/icons/lock';
   import Maximize2 from '@lucide/svelte/icons/maximize-2';
@@ -64,7 +70,13 @@
     | 'external'
     | 'panel-left'
     | 'panel-right'
-    | 'playlist';
+    | 'playlist'
+    | 'link'
+    | 'key'
+    | 'eye'
+    | 'eye-off'
+    | 'check'
+    | 'chevron-down';
 
   let { name, size = 16 }: { name: IconName; size?: number } = $props();
 </script>
@@ -136,4 +148,16 @@
   <PanelRight {size} strokeWidth={1.9} aria-hidden="true" />
 {:else if name === 'playlist'}
   <ListVideo {size} strokeWidth={1.8} aria-hidden="true" />
+{:else if name === 'link'}
+  <Link2 {size} strokeWidth={1.9} aria-hidden="true" />
+{:else if name === 'key'}
+  <KeyRound {size} strokeWidth={1.8} aria-hidden="true" />
+{:else if name === 'eye'}
+  <Eye {size} strokeWidth={1.8} aria-hidden="true" />
+{:else if name === 'eye-off'}
+  <EyeOff {size} strokeWidth={1.8} aria-hidden="true" />
+{:else if name === 'check'}
+  <Check {size} strokeWidth={2.2} aria-hidden="true" />
+{:else if name === 'chevron-down'}
+  <ChevronDown {size} strokeWidth={2} aria-hidden="true" />
 {/if}

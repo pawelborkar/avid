@@ -348,4 +348,53 @@ describe('CinemaStore', () => {
     expect(store.currentObjectUrl).toBeNull();
     expect(store.activeObjectUrlCount).toBe(0);
   });
+
+  it('persists global volume and mute across tracks, endings, resets, and reloads', async () => {
+    const store = new CinemaStore({
+      createObjectUrl: () => 'blob:u',
+      revokeObjectUrl: vi.fn(),
+      extractMetadata: async () => ({ duration: 10, thumbnail: null })
+    });
+    await store.init();
+    const pl = store.playlists[0]!;
+    await store.addYouTubeVideo({ videoId: 'aaaaaaaaaaa', title: 'Track 1', channel: 'Ch' }, pl.id, true);
+    await store.addYouTubeVideo({ videoId: 'bbbbbbbbbbb', title: 'Track 2', channel: 'Ch' }, pl.id, false);
+
+    store.setVolume(0.37);
+    expect(store.volume).toBe(0.37);
+    expect(store.muted).toBe(false);
+
+    // Clamps out-of-range volume and auto-unmutes when raised above 0
+    store.setMuted(true);
+    expect(store.muted).toBe(true);
+    store.setVolume(0.45);
+    expect(store.volume).toBe(0.45);
+    expect(store.muted).toBe(false);
+
+    // Adapter snapshots must not overwrite or reset global volume/mute
+    store.applySnapshot({ volume: 1, muted: true });
+    expect(store.volume).toBe(0.45);
+    expect(store.muted).toBe(false);
+
+    // Track ending does not reset volume or mute
+    store.setMuted(true);
+    await store.handleTrackEnded();
+    expect(store.volume).toBe(0.45);
+    expect(store.muted).toBe(true);
+
+    // Glass appearance reset preserves volume and mute
+    await store.resetSettings();
+    expect(store.volume).toBe(0.45);
+    expect(store.muted).toBe(true);
+
+    // Wait for pending async settings writes to settle, then verify persistence on reload
+    await store.updateSettings({});
+    store.destroy();
+
+    const restored = new CinemaStore();
+    await restored.init();
+    expect(restored.volume).toBe(0.45);
+    expect(restored.muted).toBe(true);
+    restored.destroy();
+  });
 });
