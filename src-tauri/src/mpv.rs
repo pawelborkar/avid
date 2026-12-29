@@ -145,7 +145,7 @@ impl MpvHandle {
         let _ = handle.set_property_str("input-vo-keyboard", "no");
         let _ = handle.set_property_str("keep-open", "no");
         let _ = handle.set_property_str("sub-auto", "fuzzy");
-        let _ = handle.set_property_str("title", "Aether Player — Native Engine");
+        let _ = handle.set_property_str("title", "Avid — Native Engine");
 
         let rc = mpv_initialize(handle.ctx);
         if rc < 0 {

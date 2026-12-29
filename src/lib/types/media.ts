@@ -130,7 +130,7 @@ export const ACCENT_PRESETS: readonly AccentPreset[] = [
 ];
 
 export const DEFAULT_SETTINGS: GlassSettings = {
-  appTitle: 'Aether Player',
+  appTitle: 'Avid',
   backgroundPreset: 'obsidian-aurora',
   customBackgroundUrl: null,
   recentCustomBackgrounds: [],

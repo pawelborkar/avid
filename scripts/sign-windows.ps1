@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Signs and verifies Windows binaries/installers for Aether Player.
+    Signs and verifies Windows binaries/installers for Avid.
 
 .DESCRIPTION
     Supports three signing methods (checked in order of Microsoft Store best practice):

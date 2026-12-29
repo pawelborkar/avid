@@ -1,6 +1,6 @@
 {
-  "name": "Aether Player — Local-First Glass Cinema",
-  "short_name": "Aether Player",
+  "name": "Avid — Local-First Glass Cinema",
+  "short_name": "Avid",
   "description": "Local-first glass cinema video player with offline support.",
   "start_url": "/",
   "scope": "/",

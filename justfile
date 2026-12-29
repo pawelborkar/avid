@@ -1,4 +1,4 @@
-# Aether Player — Command Runner (https://just.systems)
+# Avid — Command Runner (https://just.systems)
 set shell := ["bash", "-cu"]
 
 # Show available recipes
@@ -10,7 +10,7 @@ install:
     bun install
 
 # Start Vite dev server
-webdev:
+dev:
     bun run dev
 
 # Run Svelte/TypeScript checks (0 errors, 0 warnings)
@@ -37,20 +37,20 @@ preview:
 verify: check test build
 
 # Start Tauri desktop app in dev mode (requires Rust + MSVC Build Tools)
-dev:
+app:
     PATH="$HOME/.cargo/bin:$PATH" bunx tauri dev
 
 # Build Tauri desktop installers/binary (requires Rust + MSVC Build Tools)
-tauri-build:
+app-build:
     PATH="$HOME/.cargo/bin:$PATH" bunx tauri build
 
 # Print Tauri environment diagnostics
-tauri-info:
+app-info:
     PATH="$HOME/.cargo/bin:$PATH" bunx tauri info
 
-# Generate Tauri app icons from src-tauri/icons/icon.svg
-tauri-icons:
-    bunx tauri icon src-tauri/icons/icon.svg
+# Generate platform-native app icons from src-tauri/icons/app-icon-source.png
+icons:
+    powershell -NoProfile -ExecutionPolicy Bypass -File scripts/generate-icons.ps1
 
 # Build Microsoft Store offline Windows installers (NSIS + MSI with offline WebView2)
 msstore-build:

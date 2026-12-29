@@ -1,11 +1,11 @@
 [package]
-name = "aether-glass-player"
+name = "avid"
 version = "1.0.0"
-description = "Aether Player — Local-First Glass Cinema"
+description = "Avid — Local-First Glass Cinema"
 edition = "2021"
 
 [lib]
-name = "aether_glass_player_lib"
+name = "avid_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

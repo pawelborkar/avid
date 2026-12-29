@@ -1,10 +1,11 @@
-const CACHE_PREFIX = 'aether-player-';
-const CACHE_NAME = `${CACHE_PREFIX}v1`;
+const CACHE_PREFIX = 'avid-';
+const CACHE_NAME = `${CACHE_PREFIX}v2`;
 
 const APP_SHELL_ASSETS = [
   '/',
   '/index.html',
   '/manifest.webmanifest',
+  '/favicon.ico',
   '/favicon.png',
   '/apple-touch-icon.png',
   '/pwa-192x192.png',

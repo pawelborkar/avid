@@ -1,4 +1,4 @@
-# Aether Player — Memory, Performance & Client-Side Security Audit
+# Avid — Memory, Performance & Client-Side Security Audit
 
 **Audit Date:** 2026-12-26  
 **Scope:** Entire `src/` codebase (Svelte 5 + TypeScript + Video.js v8 + YouTube IFrame + IndexedDB) and configuration files (`package.json`, `tsconfig.json`, `svelte.config.js`, `vite.config.ts`, `.env.example`, `.gitignore`, `src-tauri/tauri.conf.json`, `src-tauri/capabilities/default.json`).
