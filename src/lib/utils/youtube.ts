@@ -216,12 +216,32 @@ export async function fetchYouTubePlaylistTitle(
   return null;
 }
 
-export const YOUTUBE_API_KEY_STORAGE_KEY = 'avid_youtube_api_key';
+export const YOUTUBE_API_KEY_COOKIE_NAME = 'avid_youtube_api_key';
+const COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 365; // 1 year
+
+function getCookieSecuritySuffix(): string {
+  try {
+    if (typeof window !== 'undefined' && window.location?.protocol === 'https:') {
+      return '; Secure';
+    }
+  } catch {
+    // Ignore location access errors
+  }
+  return '';
+}
 
 export function getSavedYouTubeApiKey(): string {
   try {
-    if (typeof window === 'undefined' || !window.localStorage) return '';
-    return (window.localStorage.getItem(YOUTUBE_API_KEY_STORAGE_KEY) ?? '').trim();
+    if (typeof document === 'undefined' || typeof document.cookie !== 'string') return '';
+    const prefix = `${YOUTUBE_API_KEY_COOKIE_NAME}=`;
+    const parts = document.cookie.split(';');
+    for (const part of parts) {
+      const trimmed = part.trim();
+      if (trimmed.startsWith(prefix)) {
+        return decodeURIComponent(trimmed.slice(prefix.length)).trim();
+      }
+    }
+    return '';
   } catch {
     return '';
   }
@@ -229,24 +249,27 @@ export function getSavedYouTubeApiKey(): string {
 
 export function saveYouTubeApiKey(apiKey: string): void {
   const trimmed = apiKey.trim();
+  if (!trimmed) {
+    clearSavedYouTubeApiKey();
+    return;
+  }
   try {
-    if (typeof window === 'undefined' || !window.localStorage) return;
-    if (trimmed) {
-      window.localStorage.setItem(YOUTUBE_API_KEY_STORAGE_KEY, trimmed);
-    } else {
-      window.localStorage.removeItem(YOUTUBE_API_KEY_STORAGE_KEY);
-    }
+    if (typeof document === 'undefined') return;
+    document.cookie =
+      `${YOUTUBE_API_KEY_COOKIE_NAME}=${encodeURIComponent(trimmed)}` +
+      `; path=/; max-age=${COOKIE_MAX_AGE_SECONDS}; SameSite=Lax${getCookieSecuritySuffix()}`;
   } catch {
-    // Ignore storage quota or privacy-mode errors
+    // Ignore cookie errors in restricted contexts
   }
 }
 
 export function clearSavedYouTubeApiKey(): void {
   try {
-    if (typeof window === 'undefined' || !window.localStorage) return;
-    window.localStorage.removeItem(YOUTUBE_API_KEY_STORAGE_KEY);
+    if (typeof document === 'undefined') return;
+    document.cookie =
+      `${YOUTUBE_API_KEY_COOKIE_NAME}=; path=/; max-age=0; SameSite=Lax${getCookieSecuritySuffix()}`;
   } catch {
-    // Ignore storage errors
+    // Ignore cookie errors in restricted contexts
   }
 }
 
@@ -295,10 +318,15 @@ export function createYouTubeSearchProvider(options?: {
       isConfigured: true,
       providerLabel: userApiKey ? 'Your API Key' : 'YouTube Data API v3',
       async search(query, mode) {
+        // Always retrieve latest cookie value when search is triggered for user-configured keys
+        const liveKey = (userApiKey ? getSavedYouTubeApiKey() || userApiKey : envApiKey).trim();
+        if (!liveKey) {
+          throw new Error('No YouTube API key found. Click "Enable YouTube Search" to add one.');
+        }
         const type = mode === 'playlists' ? 'playlist' : 'video';
         const url =
           `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=12` +
-          `&type=${type}&q=${encodeURIComponent(query)}&key=${encodeURIComponent(activeApiKey)}`;
+          `&type=${type}&q=${encodeURIComponent(query)}&key=${encodeURIComponent(liveKey)}`;
         try {
           const resp = await fetch(url);
           if (!resp.ok) {
@@ -344,7 +372,7 @@ export function createYouTubeSearchProvider(options?: {
             .filter((entry): entry is YouTubeSearchResult => entry !== null);
         } catch (err) {
           const msg = err instanceof Error ? err.message : 'YouTube Data API request failed.';
-          throw new Error(redactSecrets(msg, activeApiKey));
+          throw new Error(redactSecrets(msg, liveKey));
         }
       }
     };

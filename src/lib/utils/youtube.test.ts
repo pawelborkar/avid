@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
-  YOUTUBE_API_KEY_STORAGE_KEY,
+  YOUTUBE_API_KEY_COOKIE_NAME,
   clearSavedYouTubeApiKey,
   createYouTubeSearchProvider,
   fetchYouTubeOEmbed,
@@ -135,15 +135,13 @@ describe('fetchYouTubePlaylistTitle', () => {
   });
 });
 
-describe('API key storage and provider', () => {
-  it('saves, reads, and clears the YouTube API key in localStorage', () => {
+describe('API key cookie storage and provider', () => {
+  it('saves, reads, and clears the YouTube API key in document.cookie', () => {
     clearSavedYouTubeApiKey();
     expect(getSavedYouTubeApiKey()).toBe('');
 
     saveYouTubeApiKey('  AIzaSyTestKey1234567890  ');
-    expect(window.localStorage.getItem(YOUTUBE_API_KEY_STORAGE_KEY)).toBe(
-      'AIzaSyTestKey1234567890'
-    );
+    expect(document.cookie).toContain(`${YOUTUBE_API_KEY_COOKIE_NAME}=AIzaSyTestKey1234567890`);
     expect(getSavedYouTubeApiKey()).toBe('AIzaSyTestKey1234567890');
 
     clearSavedYouTubeApiKey();
@@ -156,12 +154,24 @@ describe('API key storage and provider', () => {
     expect(provider.providerLabel).toBe('Unconfigured');
   });
 
-  it('prefers user-supplied API key when provided', () => {
+  it('prefers user-supplied API key when provided and retrieves latest cookie on search', async () => {
+    saveYouTubeApiKey('AIzaSyCookieKey1234567890');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      json: async () => ({ items: [] })
+    } as Response);
+
     const provider = createYouTubeSearchProvider({
-      apiKey: 'AIzaSyUserKey1234567890',
+      apiKey: 'AIzaSyInitialKey1234567890',
       env: {}
     });
     expect(provider.isConfigured).toBe(true);
     expect(provider.providerLabel).toBe('Your API Key');
+
+    await provider.search('lofi', 'videos');
+    expect(fetchSpy).toHaveBeenCalledWith(expect.stringContaining('key=AIzaSyCookieKey1234567890'));
+
+    fetchSpy.mockRestore();
+    clearSavedYouTubeApiKey();
   });
 });
