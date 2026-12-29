@@ -5,6 +5,8 @@
   min-height: 300px;
   overflow: hidden;
   background: rgba(4, 6, 12, 0.28);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
   box-shadow: var(--shadow-glass);
 }
 
@@ -33,8 +35,8 @@
   border-radius: 10px;
   border: 1px solid rgba(255, 255, 255, 0.16);
   background: rgba(18, 22, 32, 0.68);
-  backdrop-filter: blur(18px) saturate(165%);
   -webkit-backdrop-filter: blur(18px) saturate(165%);
+  backdrop-filter: blur(18px) saturate(165%);
   color: rgba(255, 255, 255, 0.9);
   display: grid;
   place-items: center;
@@ -165,8 +167,8 @@
   border-radius: 999px;
   border: 1px solid rgba(255, 255, 255, 0.2);
   background: rgba(18, 22, 32, 0.78);
-  backdrop-filter: blur(18px) saturate(165%);
   -webkit-backdrop-filter: blur(18px) saturate(165%);
+  backdrop-filter: blur(18px) saturate(165%);
   color: rgba(255, 255, 255, 0.94);
   font-size: 0.76rem;
   font-weight: 500;
@@ -361,8 +363,8 @@
   background:
     linear-gradient(155deg, rgba(255, 255, 255, 0.34) 0%, rgba(255, 255, 255, 0.12) 100%),
     rgba(18, 24, 38, 0.34);
-  backdrop-filter: blur(var(--glass-blur-float)) saturate(var(--glass-saturate));
   -webkit-backdrop-filter: blur(var(--glass-blur-float)) saturate(var(--glass-saturate));
+  backdrop-filter: blur(var(--glass-blur-float)) saturate(var(--glass-saturate));
   color: #ffffff;
   display: grid;
   place-items: center;
@@ -457,8 +459,8 @@
   padding: 0 14px;
   border-radius: 999px;
   background: var(--glass-sheen), var(--glass-surface-float);
-  backdrop-filter: blur(var(--glass-blur-float)) saturate(var(--glass-saturate));
   -webkit-backdrop-filter: blur(var(--glass-blur-float)) saturate(var(--glass-saturate));
+  backdrop-filter: blur(var(--glass-blur-float)) saturate(var(--glass-saturate));
   border: 1px solid var(--border-highlight);
   box-shadow: var(--shadow-glass-float);
   pointer-events: auto;
@@ -623,8 +625,8 @@
   padding: 4px 9px;
   border-radius: 8px;
   background: var(--glass-sheen), var(--glass-surface-float);
-  backdrop-filter: blur(var(--glass-blur-subtle)) saturate(var(--glass-saturate));
   -webkit-backdrop-filter: blur(var(--glass-blur-subtle)) saturate(var(--glass-saturate));
+  backdrop-filter: blur(var(--glass-blur-subtle)) saturate(var(--glass-saturate));
   border: 1px solid var(--border-highlight);
   color: var(--text-primary);
   font-size: 0.72rem;
@@ -678,8 +680,8 @@
   padding: 11px;
   border-radius: 16px;
   background: var(--glass-sheen), var(--glass-surface-float);
-  backdrop-filter: blur(var(--glass-blur-float)) saturate(var(--glass-saturate));
   -webkit-backdrop-filter: blur(var(--glass-blur-float)) saturate(var(--glass-saturate));
+  backdrop-filter: blur(var(--glass-blur-float)) saturate(var(--glass-saturate));
   border: 1px solid var(--border-highlight);
   box-shadow: var(--shadow-glass-float);
   pointer-events: auto;
@@ -688,7 +690,7 @@
   flex-direction: column;
   gap: 8px;
   transform-origin: bottom right;
-  animation: hudMenuIn 190ms ease-out both;
+  animation: hudMenuIn 190ms ease-out backwards;
   animation-timing-function: linear(0, 0.48 18%, 1.04 44%, 0.99 70%, 1);
 }
 
@@ -797,9 +799,9 @@
   background:
     radial-gradient(circle at 50% 42%, rgba(var(--accent-rgb), 0.1), rgba(6, 9, 18, 0.56)),
     var(--glass-sheen);
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
-  animation: backdropIn 220ms ease-out both;
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  animation: backdropIn 220ms ease-out backwards;
 }
 
 .overlay-icon {
@@ -842,4 +844,11 @@
   justify-content: center;
   gap: 9px;
   margin-top: 6px;
+}
+
+@media (max-width: 720px) {
+  .hud-pill {
+    gap: 6px;
+    padding: 0 10px;
+  }
 }
