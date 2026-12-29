@@ -1,6 +1,7 @@
 <script lang="ts">
   import { ACCENT_PRESETS, BACKGROUND_PRESETS } from './lib/types/media';
-  import { CinemaStore } from './lib/state/cinema.svelte';
+  import { CinemaStore, type ExternalMediaEntry } from './lib/state/cinema.svelte';
+  import { isTauriRuntime } from './lib/player/mpv-tauri-adapter';
   import {
     extractDroppedVideoFiles,
     normalizeFallbackFileList,
@@ -53,7 +54,41 @@
   });
 
   $effect(() => {
-    void store.init();
+    let disposed = false;
+    let unlistenOpenFiles: (() => void) | null = null;
+
+    const initApp = async () => {
+      await store.init();
+      if (disposed || !isTauriRuntime()) return;
+
+      try {
+        const [{ invoke }, { listen }] = await Promise.all([
+          import('@tauri-apps/api/core'),
+          import('@tauri-apps/api/event')
+        ]);
+        if (disposed) return;
+
+        const pending = await invoke<ExternalMediaEntry[]>('take_pending_open_files');
+        if (!disposed && Array.isArray(pending) && pending.length > 0) {
+          await store.openExternalMediaEntries(pending);
+        }
+
+        const unlisten = await listen<ExternalMediaEntry[]>('open-files', (ev) => {
+          if (disposed || !Array.isArray(ev.payload) || ev.payload.length === 0) return;
+          void store.openExternalMediaEntries(ev.payload);
+        });
+        if (disposed) {
+          unlisten();
+        } else {
+          unlistenOpenFiles = unlisten;
+        }
+      } catch {
+        // Ignore bridge errors when running outside a full desktop shell
+      }
+    };
+
+    void initApp();
+
     const handlePageHide = () => {
       ytImportAbort?.abort();
       ytImportAbort = null;
@@ -62,6 +97,9 @@
     };
     window.addEventListener('pagehide', handlePageHide);
     return () => {
+      disposed = true;
+      unlistenOpenFiles?.();
+      unlistenOpenFiles = null;
       window.removeEventListener('pagehide', handlePageHide);
       handlePageHide();
     };
@@ -69,8 +107,8 @@
 
   $effect(() => {
     const root = document.documentElement;
-    root.style.setProperty('--glass-blur', `${store.settings.blurPx}px`);
-    root.style.setProperty('--glass-opacity', String(store.settings.surfaceOpacity));
+    root.style.setProperty('--glass-blur-user', `${store.settings.blurPx}px`);
+    root.style.setProperty('--glass-opacity-user', String(store.settings.surfaceOpacity));
     root.style.setProperty('--backdrop-dim', String(store.settings.backdropDim));
     root.style.setProperty('--accent', store.settings.accentColor);
     root.style.setProperty('--accent-rgb', accentPreset.rgb);
@@ -80,7 +118,7 @@
         `linear-gradient(180deg, rgba(${accentPreset.rgb}, 0.98) 0%, rgba(${accentPreset.rgb}, 0.84) 100%)`
     );
     root.style.setProperty('--accent-contrast', accentPreset.contrast ?? '#ffffff');
-    document.title = `${store.settings.appTitle || 'Aether Player'} — Local-First Glass Cinema`;
+    document.title = `${store.settings.appTitle || 'Avid'} — Local-First Glass Cinema`;
   });
 
   async function handleAddFiles(): Promise<void> {

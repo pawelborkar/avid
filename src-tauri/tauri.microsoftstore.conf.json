@@ -13,7 +13,8 @@
       },
       "allowDowngrades": false,
       "nsis": {
-        "installMode": "perMachine"
+        "installMode": "perMachine",
+        "installerHooks": "./windows/installer-hooks.nsh"
       }
     }
   }
