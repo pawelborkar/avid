@@ -216,13 +216,56 @@ export async function fetchYouTubePlaylistTitle(
   return null;
 }
 
+export const YOUTUBE_API_KEY_STORAGE_KEY = 'avid_youtube_api_key';
+
+export function getSavedYouTubeApiKey(): string {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return '';
+    return (window.localStorage.getItem(YOUTUBE_API_KEY_STORAGE_KEY) ?? '').trim();
+  } catch {
+    return '';
+  }
+}
+
+export function saveYouTubeApiKey(apiKey: string): void {
+  const trimmed = apiKey.trim();
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    if (trimmed) {
+      window.localStorage.setItem(YOUTUBE_API_KEY_STORAGE_KEY, trimmed);
+    } else {
+      window.localStorage.removeItem(YOUTUBE_API_KEY_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage quota or privacy-mode errors
+  }
+}
+
+export function clearSavedYouTubeApiKey(): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    window.localStorage.removeItem(YOUTUBE_API_KEY_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export function createEnvYouTubeSearchProvider(
   env: { VITE_YOUTUBE_API_KEY?: string; VITE_YOUTUBE_SEARCH_PROXY?: string } = import.meta.env
 ): YouTubeSearchProvider {
-  const apiKey = env.VITE_YOUTUBE_API_KEY?.trim() ?? '';
+  return createYouTubeSearchProvider({ env });
+}
+
+export function createYouTubeSearchProvider(options?: {
+  apiKey?: string;
+  env?: { VITE_YOUTUBE_API_KEY?: string; VITE_YOUTUBE_SEARCH_PROXY?: string };
+}): YouTubeSearchProvider {
+  const env = options?.env ?? import.meta.env;
+  const userApiKey = options?.apiKey?.trim() ?? '';
+  const envApiKey = env.VITE_YOUTUBE_API_KEY?.trim() ?? '';
   const proxyUrl = env.VITE_YOUTUBE_SEARCH_PROXY?.trim() ?? '';
 
-  if (proxyUrl && isSafeProxyUrl(proxyUrl)) {
+  if (proxyUrl && isSafeProxyUrl(proxyUrl) && !userApiKey) {
     return {
       isConfigured: true,
       providerLabel: 'Custom Search Proxy',
@@ -246,18 +289,29 @@ export function createEnvYouTubeSearchProvider(
     };
   }
 
-  if (apiKey) {
+  const activeApiKey = userApiKey || envApiKey;
+  if (activeApiKey) {
     return {
       isConfigured: true,
-      providerLabel: 'YouTube Data API v3',
+      providerLabel: userApiKey ? 'Your API Key' : 'YouTube Data API v3',
       async search(query, mode) {
         const type = mode === 'playlists' ? 'playlist' : 'video';
         const url =
           `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=12` +
-          `&type=${type}&q=${encodeURIComponent(query)}&key=${encodeURIComponent(apiKey)}`;
+          `&type=${type}&q=${encodeURIComponent(query)}&key=${encodeURIComponent(activeApiKey)}`;
         try {
           const resp = await fetch(url);
-          if (!resp.ok) throw new Error('YouTube Data API request failed.');
+          if (!resp.ok) {
+            if (resp.status === 400) {
+              throw new Error('Invalid API key. Double-check your YouTube Data API v3 key.');
+            }
+            if (resp.status === 403) {
+              throw new Error(
+                'API request denied (403). Ensure YouTube Data API v3 is enabled and quota is available.'
+              );
+            }
+            throw new Error(`YouTube Data API request failed (${resp.status}).`);
+          }
           const data = (await resp.json()) as {
             items?: Array<{
               id?: { videoId?: string; playlistId?: string };
@@ -290,7 +344,7 @@ export function createEnvYouTubeSearchProvider(
             .filter((entry): entry is YouTubeSearchResult => entry !== null);
         } catch (err) {
           const msg = err instanceof Error ? err.message : 'YouTube Data API request failed.';
-          throw new Error(redactSecrets(msg, apiKey));
+          throw new Error(redactSecrets(msg, activeApiKey));
         }
       }
     };
